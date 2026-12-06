@@ -168,6 +168,8 @@ def test_search_summary_counts_imports_and_the_filtered_new_view(session, monkey
         "list:internships_2027:1",
         "list:new:1",
     ]
+    more = payload["reply_markup"]["inline_keyboard"][1][0]
+    assert more == {"text": "Więcej ofert", "callback_data": "list:more:1"}
     assert controller.listing(session, "new", 1)[0]["text"].splitlines()[0].endswith("· 1")
 
 

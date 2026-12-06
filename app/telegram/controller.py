@@ -27,6 +27,7 @@ from app.telegram.views import MENU, button, job_card, status_keyboard
 HELP = """<b>WorkFinder</b>
 /new — nowe oferty z ostatnich 7 dni
 /all — aktywne oferty
+/wiecej — aktywne oferty z niższym progiem dopasowania
 /staze2027 — aktywne staże na 2027 rok i odświeżanie ofert
 /saved — zapisane oferty
 /applications — historia aplikacji
@@ -393,6 +394,7 @@ class BotController:
         views = {
             "new": "new",
             "all": "all",
+            "wiecej": "more",
             "staze2027": "internships_2027",
             "saved": "saved",
             "applications": "applications",
@@ -691,6 +693,7 @@ class BotController:
         listing_text = {
             "new": ("Nowe oferty", "Brak nowych ofert z ostatnich 7 dni."),
             "all": ("Aktywne oferty", "Brak aktywnych ofert pasujących do profilu."),
+            "more": ("Więcej ofert", "Brak aktywnych ofert w rozszerzonej liście."),
             "saved": ("Zapisane", "Brak zapisanych ofert."),
             "applications": ("Moje aplikacje", "Brak aplikacji w historii."),
             "ignored": ("Pominięte", "Brak pominiętych ofert."),
@@ -701,12 +704,15 @@ class BotController:
             raise ValueError("Nieprawidłowa lista lub numer strony")
         size = self.config["page_size"]
         query = self.state(session, "find_query", "") if view == "find" else ""
+        minimum_score = self.config["minimum_score"]
+        if view == "more":
+            minimum_score = min(minimum_score, 45)
         jobs, total = list_jobs(
             session,
-            "all" if view == "find" else view,
+            "all" if view in {"find", "more"} else view,
             page=page,
             page_size=size,
-            minimum_score=self.config["minimum_score"],
+            minimum_score=minimum_score,
             query=query,
             today=self.today(),
         )
@@ -719,6 +725,8 @@ class BotController:
                 text += f"\n<i>Strona {page}/{pages}</i>"
         if query:
             text += f"\n<i>{escape(query)}</i>"
+        if view == "more":
+            text += f"\n<i>Próg dopasowania · {minimum_score}/100</i>"
         if not jobs:
             text += "\n\n" + ("Brak ofert na tej stronie." if total else empty_text)
         header = {"text": text}

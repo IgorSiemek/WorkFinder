@@ -101,6 +101,25 @@ def test_2027_internships_menu_command_and_refresh(session, controller, job):
     assert controller.state(session, "search_requested") is True
 
 
+def test_more_offers_shows_lower_scores_without_queuing_alerts(session, job):
+    controller = BotController(42, validate_config({"minimum_score": 60}))
+    job.match_score = 45
+    started_at = job.date_discovered - timedelta(days=1)
+    controller.set_state(session, "started_at", started_at.isoformat())
+    session.commit()
+    menu = controller.dispatch(session, incoming(1))[0]["reply_markup"]["inline_keyboard"]
+    more = next(button for row in menu for button in row if button["text"] == "Więcej ofert")
+
+    results = controller.dispatch(session, callback(2, more["callback_data"]))
+
+    assert results == controller.dispatch(session, incoming(3, "/wiecej"))
+    assert "45/100" in results[0]["text"]
+    assert job.title in results[1]["text"]
+    assert len(controller.dispatch(session, incoming(4, "/all"))) == 1
+    queue_notifications(session, controller, utcnow())
+    assert session.scalar(select(func.count(BotMessage.id))) == 0
+
+
 @pytest.mark.parametrize(
     ("command", "message"),
     [
