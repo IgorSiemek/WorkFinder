@@ -133,3 +133,16 @@ def test_pracuj_keeps_discovered_offers_when_details_are_unavailable(monkeypatch
     assert job.title == "Finance Internship 2027"
     assert job.date_posted.isoformat() == "2026-10-15"
     assert not source.scan_complete and not source.can_confirm_absence
+
+
+def test_pracuj_reads_details_after_reaching_the_pagination_limit(monkeypatch):
+    english = offer_group(101, "Finance Internship")
+    calls = mock_pracuj(monkeypatch, {1: [english], 2: [offer_group(102, "Finance Intern")]}, {})
+    monkeypatch.setattr(pracuj, "MAX_PAGES", 1)
+    source = pracuj.PracujSource()
+
+    [job] = source.search_jobs(SearchCriteria())
+
+    assert any(call["name"] == "get_job_offer_details" for call in calls)
+    assert "Start date: July 2027" in job.description
+    assert not source.scan_complete and not source.can_confirm_absence

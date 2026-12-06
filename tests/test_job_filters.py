@@ -84,6 +84,7 @@ def test_2027_internships_use_program_dates_in_polish_and_english(session: Sessi
         "Internship — graduating in June 2027": "Published this month.",
         "Data Intern": "Apply by January 2027. Internship starts in October 2026.",
         "Finance Internship": "Applications start in 2027. Internship starts in June 2028.",
+        "Reporting Intern": "Applications start: January 2027. Internship starts in June 2028.",
         "IT Internship": "This internship is for 2027 graduates.",
         "Working Student": "Graduating in 2027 is preferred.",
         "Praktyki w marketingu": "Brak informacji o terminie programu.",

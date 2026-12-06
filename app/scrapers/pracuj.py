@@ -223,7 +223,7 @@ class PracujSource(JobSource):
                     raise
                 self.scan_complete = False
                 self.last_search_note = "Przerwano pobieranie listy ofert Pracuj.pl."
-            details_available = self.scan_complete
+            details_available = True
             for index, (identifier, (group, offer)) in enumerate(offers.items()):
                 details = {}
                 if details_available and index < MAX_DETAILS:

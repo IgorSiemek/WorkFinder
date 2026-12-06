@@ -48,7 +48,7 @@ _GRADUATION_2027 = (
 _START_2027 = (
     rf"(?:\b{_INTERNSHIP}\s+(?:(?:will\s+)?(?:starts?|begins?|commences?|runs?|takes?\s+place)|"
     r"rozpocz(?:nie|yna|ynają)(?:\s+się)?|(?:po)?trwa(?:ją)?|od|dates?|period)|"
-    r"\b(?<!application )(?<!recruitment )start(?:\s+date)?(?=\s*:)|"
+    r"\b(?<!application )(?<!applications )(?<!recruitment )start(?:\s+date)?(?=\s*:)|"
     r"\b(?:expected|planned)\s+start(?:\s+date)?|"
     r"\b(?:(?:data|termin)\s+rozpoczęcia(?:\s+(?:sta[żz]u|praktyk))?|"
     r"(?:termin|okres|start)\s+(?:sta[żz]u|praktyk)|rozpoczęcie(?=\s*:))|"
