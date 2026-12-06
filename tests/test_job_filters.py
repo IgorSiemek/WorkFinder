@@ -68,6 +68,7 @@ def test_new_jobs_hide_applied_and_support_day_window(session: Session, monkeypa
 
 
 def test_2027_internships_use_program_dates_in_polish_and_english(session: Session) -> None:
+    today = date(2026, 12, 6)
     matching = {
         "Summer Internship 2027": "Applications opened in 2026.",
         "Summer Placement 2027": "Applications are open.",
@@ -93,21 +94,23 @@ def test_2027_internships_use_program_dates_in_polish_and_english(session: Sessi
         job = _job(title, age_days=20)
         job.employment_type = "Not specified"
         job.description = description
-        job.date_posted = date(2026, 12, 1) if title in matching else date(2027, 1, 1)
+        job.date_posted = today - timedelta(days=2)
         session.add(job)
-    expired = _job("Staż 2027 wygasły", age_days=20)
+    expired = _job("Staż 2027 wygasły", age_days=1)
     expired.is_active = False
-    skipped = _job("Staż 2027 pominięty", age_days=20)
+    skipped = _job("Staż 2027 pominięty", age_days=1)
     skipped.ignored = True
-    applied = _job("Staż 2027 z aplikacją", age_days=20)
+    applied = _job("Staż 2027 z aplikacją", age_days=1)
     applied.application = Application(status="Applied")
-    regular = _job("Financial Analyst 2027", age_days=20)
+    regular = _job("Financial Analyst 2027", age_days=1)
     regular.employment_type = "Full time"
     session.add_all([expired, skipped, applied, regular])
     session.commit()
 
-    page_one, total = list_jobs(session, "internships_2027", page_size=4)
-    page_two, second_total = list_jobs(session, "internships_2027", page=2, page_size=4)
+    page_one, total = list_jobs(session, "internships_2027", page_size=4, today=today)
+    page_two, second_total = list_jobs(
+        session, "internships_2027", page=2, page_size=4, today=today
+    )
 
     assert total == second_total == len(matching)
     assert {job.title for job in page_one + page_two} == set(matching)

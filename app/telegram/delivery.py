@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models import BotMessage, Job, utcnow
 from app.profiles.scope import matching_job_filter
-from app.services.jobs import follow_ups, get_job
+from app.services.jobs import follow_ups, get_job, recent_offer_filter
 from app.services.progress import CLOSED_STATUSES
 from app.telegram.client import TelegramError
 from app.telegram.controller import BotController
@@ -33,6 +33,7 @@ def queue_notifications(session: Session, controller: BotController, now: dateti
         .where(
             Job.is_demo.is_(False),
             matching_job_filter(controller.config["minimum_score"], local.date()),
+            recent_offer_filter(local.date(), now=now),
             Job.is_active.is_(True),
             Job.ignored.is_(False),
             ~Job.application.has(),
@@ -124,6 +125,7 @@ def prepare_message(session: Session, controller: BotController) -> BotMessage |
                     select(Job.id).where(
                         Job.id == job.id,
                         matching_job_filter(controller.config["minimum_score"], today),
+                        recent_offer_filter(today, now=now),
                     )
                 )
                 is not None

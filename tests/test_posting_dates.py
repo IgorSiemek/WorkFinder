@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.models import Job
+from app.models import Application, Job
 from app.scrapers.base import JobPosting
 from app.services.jobs import list_jobs
 from app.services.search import import_posting
@@ -28,7 +28,7 @@ def test_discovery_and_employer_posting_dates_are_separate(session: Session) -> 
         )
         for i, (title, posted) in enumerate(
             [
-                ("Older Finance Intern", today - timedelta(days=29)),
+                ("Older Finance Intern", today - timedelta(days=8)),
                 ("Recent Finance Intern", today - timedelta(days=1)),
                 ("Today Finance Intern", today),
                 ("Unknown Finance Intern", None),
@@ -36,13 +36,28 @@ def test_discovery_and_employer_posting_dates_are_separate(session: Session) -> 
             ]
         )
     ]
+    stale_unknown = Job(
+        source="Test",
+        title="Old undated Finance Intern",
+        company="Example",
+        location="Kraków",
+        original_url="https://example.com/dates/stale-unknown",
+        canonical_url="https://example.com/dates/stale-unknown",
+        job_hash="dates-stale-unknown",
+        date_discovered=now - timedelta(days=8),
+    )
     session.add_all(jobs)
+    session.add_all([stale_unknown, Application(job=jobs[0], status="Saved")])
     session.commit()
 
-    found, _ = list_jobs(session)
-    assert "Older Finance Intern" in {job.title for job in found}
+    for view in ("new", "all"):
+        found, total = list_jobs(session, view, query="Finance")
+        assert total == 4
+        assert set(found) == set(jobs[1:])
+    assert list_jobs(session, "saved")[0] == [jobs[0]]
+    assert list_jobs(session, "applications")[0] == [jobs[0]]
     card = job_card(jobs[0])["text"]
-    assert f"Publikacja {today - timedelta(days=29)}" in card
+    assert f"Publikacja {today - timedelta(days=8)}" in card
     assert "Znaleziono" in card
     assert "brak daty" in job_card(jobs[3])["text"]
     recent, _ = list_jobs(session, "all", posted_days=7)
