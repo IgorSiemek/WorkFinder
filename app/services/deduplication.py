@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Job, JobOccurrence
 from app.scrapers.base import JobPosting
+from app.services.language_requirements import title_language_groups
 from app.services.normalization import (
     canonicalize_url,
     description_fingerprint,
@@ -54,6 +55,10 @@ def postings_match(left: JobPosting | Job, right: JobPosting | Job) -> bool:
         return False
     left_title = normalize_title(left.title)
     right_title = normalize_title(right.title)
+    left_languages = {frozenset(group) for group in title_language_groups(left.title)}
+    right_languages = {frozenset(group) for group in title_language_groups(right.title)}
+    if left_languages and right_languages and left_languages != right_languages:
+        return False
     left_years = set(re.findall(r"\b20\d{2}\b", left_title))
     right_years = set(re.findall(r"\b20\d{2}\b", right_title))
     if left_years and right_years and left_years.isdisjoint(right_years):

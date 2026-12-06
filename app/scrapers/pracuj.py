@@ -13,6 +13,7 @@ from app.config import settings
 from app.scrapers.base import JobPosting, JobSource, SearchCriteria
 from app.scrapers.common import is_internship_role, is_talent_pool, plain_text
 from app.scrapers.publication_dates import PublicationDate, date_evidence, source_date
+from app.services.language_requirements import DECLARED_LANGUAGES_KEY
 from app.services.normalization import canonicalize_url
 
 MCP_URL = "https://filtrujacyfranciszek.pracuj.pl/mcp"
@@ -180,6 +181,15 @@ def _posting(group: dict, offer: dict, details: dict) -> JobPosting | None:
         if posted
         else PublicationDate()
     )
+    payload = {"discovery": "pracuj-mcp", "_publication_check": date_evidence(evidence, url)}
+    additional_info = details.get("additionalInfo")
+    if isinstance(additional_info, list):
+        payload[DECLARED_LANGUAGES_KEY] = [
+            language
+            for entry in additional_info
+            if isinstance(entry, dict) and entry.get("code") == "required-languages"
+            for language in _strings(entry.get("values"))
+        ]
     return JobPosting(
         source=PracujSource.name,
         source_job_id=str(identifier),
@@ -191,7 +201,7 @@ def _posting(group: dict, offer: dict, details: dict) -> JobPosting | None:
         remote_type=_remote_type(group, details),
         description=description[:24_000],
         date_posted=posted,
-        raw_payload={"discovery": "pracuj-mcp", "_publication_check": date_evidence(evidence, url)},
+        raw_payload=payload,
         application_deadline=expires.astimezone(WARSAW).date() if expires else None,
     )
 

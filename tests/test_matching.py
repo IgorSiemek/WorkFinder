@@ -3,7 +3,8 @@ from __future__ import annotations
 import pytest
 
 from app.models import CandidateProfile, Job
-from app.services.matching import classify_job, extract_skills, score_job
+from app.services.language_requirements import DECLARED_LANGUAGES_KEY, LANGUAGE_MISMATCH_KEY
+from app.services.matching import classify_job, extract_skills, score_job, update_job_match
 
 
 def make_job(title: str, text: str, location: str = "Kraków · Hybrid") -> Job:
@@ -99,3 +100,32 @@ def test_senior_metadata_still_reduces_the_score(seniority):
     job = make_job("Finance Analyst", "Financial reporting and Excel.")
     job.seniority = seniority
     assert {"label": "Senior role", "points": -28} in score_job(job).explanation
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "declared", "blocked"),
+    [
+        ("Finance Intern with French", "", [], True),
+        ("Staż w finansach z j. francuskim", "", [], True),
+        ("Finance Intern (German)", "", [], True),
+        ("Finance Intern", "Fluent in English and French (B2).", [], True),
+        ("Finance Intern", "Wymagana znajomość języka francuskiego.", [], True),
+        ("Finance Intern", "French language skills are required.", [], True),
+        ("Finance Intern", "", ["angielski", "francuski"], True),
+        ("Finance Intern", "Knowledge of French would be a plus.", [], False),
+        ("Finance Intern", "Znajomość języka francuskiego będzie dodatkowym atutem.", [], False),
+        ("Finance Intern", "Nice to have: Excel\nFluent in French.", [], False),
+        ("Finance Intern", "Knowledge of French and/or English.", [], False),
+        ("Finance Intern with French or English", "", [], False),
+        ("Finance Intern", "Support reporting for our French market.", [], False),
+    ],
+)
+def test_required_languages_match_candidate_profile(title, description, declared, blocked):
+    job = make_job(title, description)
+    job.raw_payload = {DECLARED_LANGUAGES_KEY: declared}
+    profile = CandidateProfile(languages=["Polish", "English"], skills=[], technologies=[])
+
+    update_job_match(job, profile)
+
+    assert job.raw_payload.get(LANGUAGE_MISMATCH_KEY, False) is blocked
+    assert (job.match_score == 0) is blocked

@@ -34,6 +34,17 @@ def test_finance_and_risk_roles_remain_distinct() -> None:
     )
 
 
+def test_same_role_with_distinct_required_languages_remains_separate() -> None:
+    assert not postings_match(
+        posting("International Client Service Operations Intern with French"),
+        posting(
+            "International Client Service Operations Intern with German",
+            "https://other.example/42",
+            "B",
+        ),
+    )
+
+
 def test_source_id_wins() -> None:
     left = posting("Analyst Intern")
     right = posting("Completely renamed position")

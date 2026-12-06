@@ -83,6 +83,8 @@ Pliki CV i sesje logowania są przechowywane w `data/applications/`, a profil i 
 
 Wyniki wyszukiwania i alerty o nowych ofertach obejmują oferty z ostatniego tygodnia. Bot używa daty publikacji lub daty pierwszego znalezienia, gdy publikacja nie jest podana. Starsze zapisane oferty i aplikacje są dostępne w historii.
 
+Wyniki i alerty uwzględniają języki ustawione w `profile.languages`. Obowiązkowy język spoza profilu wyklucza ofertę z wyszukiwania. Języki podane jako dodatkowy atut nie wpływają na ten filtr.
+
 Przycisk „Nowe w tym skanie” otwiera oferty znalezione po raz pierwszy podczas danego skanu, które spełniają kryteria profilu. Karta pokazuje linki do rozpoznanych źródeł tej samej rekrutacji. Gdy źródło podaje termin zgłoszeń, data widnieje na karcie. Bot przypomina dzień wcześniej o aktywnych ofertach w statusie „Zapisana” lub „Przygotowuję”.
 
 `data/config.json` można edytować ręcznie lub agentem. `config.example.json` pokazuje ustawienia harmonogramu. Wygenerowany plik zawiera też sekcje `profile`, `searches`, `companies`, `ignore_rules` i `cv_versions`. Pominięta sekcja korzysta z ustawień bazy. Pusta lista wyłącza jej istniejące wpisy. `sources: []` włącza wszystkie dostępne źródła, a lista nazw ogranicza wyszukiwanie do wskazanych providerów. Nazwy znajdziesz pod `/config`.

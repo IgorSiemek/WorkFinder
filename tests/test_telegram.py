@@ -12,7 +12,7 @@ from app.models import Application, ApplicationActivity, BotMessage, Job, utcnow
 from app.profiles.context import ProfileContext, activate_profile
 from app.profiles.scope import SHARED_INCLUDE_JOB_KEY, validate_scope
 from app.scrapers.base import JobPosting
-from app.services.bot_config import validate_config
+from app.services.bot_config import apply_config, validate_config
 from app.services.jobs import list_jobs
 from app.services.search import import_posting
 from app.telegram.client import TelegramClient, TelegramError
@@ -316,6 +316,24 @@ def test_stale_publication_stays_out_of_search_and_cancels_queued_alert(session,
     session.commit()
     assert prepare_message(session, controller) is None
     assert session.scalar(select(BotMessage)).status == "cancelled"
+
+
+def test_language_filter_refreshes_existing_offers_and_queued_alerts(session, controller, job):
+    job.title = "Financial Analyst Intern with French"
+    controller.set_state(session, "started_at", (utcnow() - timedelta(days=1)).isoformat())
+    queue_notifications(session, controller, utcnow())
+    assert session.scalar(select(func.count(BotMessage.id))) == 1
+
+    apply_config(session, {"profile": {"languages": ["Polish", "English"]}})
+    session.commit()
+    assert len(controller.dispatch(session, incoming(1, "/wiecej"))) == 1
+    assert prepare_message(session, controller) is None
+    assert session.scalar(select(BotMessage)).status == "cancelled"
+
+    apply_config(session, {"profile": {"languages": ["Polish", "English", "French"]}})
+    session.commit()
+    results = controller.dispatch(session, incoming(2, "/wiecej"))
+    assert len(results) == 2 and job.title in results[1]["text"]
 
 
 def test_explicit_shared_offer_appears_and_alerts_once(session, job, tmp_path):

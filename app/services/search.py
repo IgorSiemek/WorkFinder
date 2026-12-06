@@ -33,7 +33,8 @@ from app.scrapers.workday_limits import WorkdayRateLimited
 from app.services.backups import automatic_backup
 from app.services.deduplication import find_duplicate, find_exact_duplicate
 from app.services.ignoring import apply_ignore_rules
-from app.services.matching import MANUAL_SCORE_FLOOR_KEY, score_job
+from app.services.language_requirements import DECLARED_LANGUAGES_KEY, LANGUAGE_MISMATCH_KEY
+from app.services.matching import MANUAL_SCORE_FLOOR_KEY, update_job_match
 from app.services.normalization import canonicalize_url, job_hash
 from app.services.publication_dates import refresh_posting_dates, save_date_evidence
 
@@ -84,6 +85,7 @@ def _new_job(posting: JobPosting, profile: CandidateProfile | None) -> Job:
     payload.pop(MANUAL_SCORE_FLOOR_KEY, None)
     payload.pop(SHARED_INCLUDE_JOB_KEY, None)
     payload.pop(_DEADLINE_SOURCE, None)
+    payload.pop(LANGUAGE_MISMATCH_KEY, None)
     if posting.application_deadline is not None:
         payload[_DEADLINE_SOURCE] = posting.source
     job = Job(
@@ -109,12 +111,7 @@ def _new_job(posting: JobPosting, profile: CandidateProfile | None) -> Job:
         job_hash=job_hash(posting.company, posting.title, posting.location, posting.description),
         raw_payload=payload,
     )
-    result = score_job(job, profile)
-    job.match_score = result.score
-    job.match_explanation = result.explanation
-    job.skills = result.skills
-    job.missing_skills = result.missing_skills
-    job.categories = result.categories
+    update_job_match(job, profile)
     return job
 
 
@@ -173,13 +170,13 @@ def import_posting(
             duplicate.raw_payload = {**payload, _DEADLINE_SOURCE: posting.source}
         if len(posting.description) > len(duplicate.description) or was_talent_pool:
             duplicate.description = posting.description
+        if DECLARED_LANGUAGES_KEY in posting.raw_payload:
+            duplicate.raw_payload = {
+                **(duplicate.raw_payload or {}),
+                DECLARED_LANGUAGES_KEY: posting.raw_payload[DECLARED_LANGUAGES_KEY],
+            }
         _add_occurrence(session, duplicate, posting)
-        result = score_job(duplicate, profile)
-        duplicate.match_score = result.score
-        duplicate.match_explanation = result.explanation
-        duplicate.skills = result.skills
-        duplicate.missing_skills = result.missing_skills
-        duplicate.categories = result.categories
+        update_job_match(duplicate, profile)
         apply_ignore_rules(session, duplicate)
         return duplicate, "duplicate"
     job = _new_job(posting, profile)
