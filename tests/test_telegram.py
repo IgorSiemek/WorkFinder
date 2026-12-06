@@ -83,6 +83,42 @@ def test_authorization_checks_sender_and_private_chat(session, controller, job):
     assert controller.state(session, "offset") == 5
 
 
+def test_2027_internships_menu_command_and_refresh(session, controller, job):
+    job.title = "Finance Internship 2027"
+    session.commit()
+    menu = controller.dispatch(session, incoming(1))[0]["reply_markup"]["inline_keyboard"]
+    internship_button = next(
+        button for row in menu for button in row if button["text"] == "Staże 2027"
+    )
+    results = controller.dispatch(session, callback(2, internship_button["callback_data"]))
+
+    assert results == controller.dispatch(session, incoming(3, "/staze2027"))
+    assert results[0]["text"].startswith("<b>Staże 2027</b> · 1")
+    assert "Finance Internship 2027" in results[1]["text"]
+
+    refresh = results[0]["reply_markup"]["inline_keyboard"][0][0]
+    controller.dispatch(session, callback(4, refresh["callback_data"]))
+    assert controller.state(session, "search_requested") is True
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ("/new", "Brak nowych ofert z ostatnich 7 dni."),
+        ("/staze2027", "Brak aktywnych ofert stażu na 2027 rok."),
+        ("/saved", "Brak zapisanych ofert."),
+        ("/find <Finance>", "Brak ofert pasujących do zapytania."),
+    ],
+)
+def test_empty_lists_explain_why_no_cards_appear(session, controller, command, message):
+    [header] = controller.dispatch(session, incoming(1, command))
+
+    assert header["text"].endswith(f"\n\n{message}")
+    assert "Strona" not in header["text"]
+    if command.startswith("/find"):
+        assert "<i>&lt;Finance&gt;</i>" in header["text"]
+
+
 def test_replayed_updates_and_repeated_buttons_are_idempotent(session, controller, job):
     controller.handle(session, callback(1, f"apply:{job.id}"))
     events = session.scalar(select(func.count(ApplicationActivity.id)))

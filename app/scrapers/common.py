@@ -26,13 +26,13 @@ INTERNSHIP_KEYWORDS = [
 INTERNSHIP_PATTERNS = {
     "Internship": (
         r"\b(?:intern(?:s|ship(?:s)?)?|sta[żz](?:e|ysta|ystka|ystki|ystów|ystow|"
-        r"owy|owa|owe|owego|owym|owych)?|praktyk(?:a|i|ant\w*|anck\w*))\b"
+        r"owy|owa|owe|owego|owym|owych)?|praktyk(?:a|i|ant\w*|anck\w*)|program\s+praktyk)\b"
     ),
     "Trainee": r"\btrainee(?:s|ship(?:s)?)?\b",
     "Apprenticeship": r"\bapprentice(?:s|ship(?:s)?)?\b",
     "Student placement": (
         r"\b(?:working[ -]student|student[ -](?:placement|program(?:me)?|internship)s?|"
-        r"industrial[ -]placement|placement[ -](?:student|year))\b"
+        r"(?:industrial|summer)[ -]placement|placement[ -](?:student|year))\b"
     ),
 }
 INTERNSHIP_PATTERN = "|".join(f"(?:{pattern})" for pattern in INTERNSHIP_PATTERNS.values())

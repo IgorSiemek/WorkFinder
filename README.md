@@ -61,6 +61,7 @@ Pliki CV i sesje logowania są przechowywane w `data/applications/`, a profil i 
 | Polecenie | Działanie |
 |---|---|
 | `/new`, `/all` | Nowe oferty z 7 dni lub aktywne staże powyżej progu |
+| `/staze2027` | Aktywne staże na 2027 rok, rozpoznawane po polsku i angielsku. „Odśwież oferty” uruchamia skan źródeł |
 | `/saved`, `/applications`, `/ignored` | Zapisane oferty, historia aplikacji, pominięte |
 | `/saved 2` | Druga strona listy |
 | `/find tekst` | Wyszukiwanie po tytule i firmie, z przyciskami kolejnych stron |
@@ -82,6 +83,12 @@ Pliki CV i sesje logowania są przechowywane w `data/applications/`, a profil i 
 `data/config.json` można edytować ręcznie lub agentem. `config.example.json` pokazuje ustawienia harmonogramu. Wygenerowany plik zawiera też sekcje `profile`, `searches`, `companies`, `ignore_rules` i `cv_versions`. Pominięta sekcja korzysta z ustawień bazy. Pusta lista wyłącza jej istniejące wpisy. `sources: []` włącza wszystkie dostępne źródła, a lista nazw ogranicza wyszukiwanie do wskazanych providerów. Nazwy znajdziesz pod `/config`.
 
 Po edycji sprawdź plik poleceniem `python -m app.cli check-config`, następnie wyślij `/reload`. Bot zatwierdza konfigurację w całości przed zmianą profilu i przeliczeniem ocen. Gdy trwa wyszukiwanie, ponów `/reload` po jego zakończeniu. Token i identyfikator konta są ustawiane w `.env` i wymagają restartu procesu.
+
+### Pracuj.pl
+
+Wspólny profil domyślnie wyszukuje staże na Pracuj.pl przez oficjalne narzędzie MCP. Źródło działa z `/search` i harmonogramem bota, bez logowania lub konfiguracji skrzynki pocztowej. Jeżeli `sources` zawiera zamkniętą listę, nazwa źródła to `Pracuj.pl`.
+
+Bot pobiera oferty dla Krakowa po polsku i angielsku oraz stosuje dotychczasowe filtry, ocenę dopasowania i deduplikację. Szczegółowe opisy pozwalają rozpoznać termin rozpoczęcia w widoku „Staże 2027”. Stan źródła widać pod `/health`.
 
 `TELEGRAM_USER_ID` wskazuje administratora bota. Aby udostępnić istniejący profil, oferty i historię aplikacji, administrator wysyła `/invite` i przekazuje otrzymany link drugiej osobie. Na telefonie wystarczy otworzyć link w Telegramie i nacisnąć Start. Zaproszenie jest jednorazowe, ważne 24 godziny, a kolejne `/invite` zastępuje poprzedni link. `/members` pokazuje konta z dostępem, a `/revoke ID` odbiera dostęp wybranej osobie.
 
@@ -143,7 +150,8 @@ alembic/               wersjonowane migracje
 | Alior | Enabled | Paginated official offer table; city and publication date come from the same row. |
 | UBS, HID, HSBC, Capgemini and HEINEKEN | Limited | Conservative single-page HTML monitors. JavaScript-only pages and access blocks can prevent discovery. An empty parse is Unverified, not proof that no offers exist. |
 | LinkedIn Jobs | Stub | No login scraping. LinkedIn can change markup and restrict automated access. Add jobs manually. |
-| Pracuj.pl / Talent Days | Stub | No stable public API has been assumed. A dedicated adapter should be added only after confirming permitted public access. |
+| Pracuj.pl | Enabled | Official public MCP search, with pagination and Polish/English internship queries for Kraków. |
+| Talent Days | Stub | No stable public API has been assumed. |
 | EY, PwC, Deloitte, KPMG, Accenture | Stub | Career platforms differ by region and change vendors. Manual import remains available. |
 | Banks and institutions in the requested watchlist | Stub | Stored as watched companies, without brittle HTML scrapers. |
 

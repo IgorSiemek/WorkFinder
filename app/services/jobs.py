@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Application, CandidateProfile, Job, utcnow
@@ -18,6 +18,49 @@ from app.services.progress import (
 from app.services.search import import_posting
 
 APPLIED_STATUSES = set(APPLICATION_STATUSES) - {"Saved", "Preparing"}
+
+# These patterns describe the internship period in the offer, independently of publication dates.
+_YEAR_2027 = r"\b2027\b"
+_INTERNSHIP = (
+    r"(?:internships?|traineeships?|placements?|"
+    r"program\s+(?:sta[żz]ow(?:y|e)|praktyk)|sta[żz](?:e)?|praktyki)"
+)
+_SEASON = (
+    r"(?:summer|spring|autumn|fall|winter|lato|latem|wiosna|wiosną|jesień|jesienią|"
+    r"zima|zimą|letni(?:e)?|wakacyjn(?:y|e))"
+)
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|"
+    r"stycz(?:eń|nia|niu)|lut(?:y|ego|ym)|mar(?:zec|ca|cu)|kwie(?:cień|tnia|tniu)|maj(?:a|u)?|"
+    r"czerw(?:iec|ca|cu)|lip(?:iec|ca|cu)|sierp(?:ień|nia|niu)|wrze(?:sień|śnia|śniu)|"
+    r"październik(?:a|u)?|listopad(?:a|zie)?|grud(?:zień|nia|niu))"
+)
+_PERIOD_2027 = (
+    rf"(?:\d{{1,2}}[./-]\d{{1,2}}[./-]|(?:{_MONTH}\s*(?:to|through|do|[–—-])\s*)?"
+    rf"(?:\d{{1,2}}(?:st|nd|rd|th)?\s+)?{_MONTH}(?:\s+\d{{1,2}},?)?\.?\s+|"
+    rf"{_SEASON}\s+)?{_YEAR_2027}"
+)
+_GRADUATION_2027 = (
+    rf"(?i)\b(?:class\s+of|graduat\w*(?:\s+in)?|absolwen\w*)[\s:–-]+{_PERIOD_2027}"
+    rf"|{_YEAR_2027}[\s:–-]+(?:graduat\w*|absolwen\w*)\b"
+)
+_START_2027 = (
+    rf"(?:\b{_INTERNSHIP}\s+(?:(?:will\s+)?(?:starts?|begins?|commences?|runs?|takes?\s+place)|"
+    r"rozpocz(?:nie|yna|ynają)(?:\s+się)?|(?:po)?trwa(?:ją)?|od|dates?|period)|"
+    r"\b(?<!application )(?<!applications )(?<!recruitment )start(?:\s+date)?(?=\s*:)|"
+    r"\b(?:expected|planned)\s+start(?:\s+date)?|"
+    r"\b(?:(?:data|termin)\s+rozpoczęcia(?:\s+(?:sta[żz]u|praktyk))?|"
+    r"(?:termin|okres|start)\s+(?:sta[żz]u|praktyk)|rozpoczęcie(?=\s*:))|"
+    r"(?:^|[.!?]\s+)(?:starts?|begins?))"
+    r"[\s:–-]+(?:(?:in|on|from|w|od)\s+)?"
+    rf"{_PERIOD_2027}"
+)
+_PROGRAM_2027 = (
+    rf"\b{_INTERNSHIP}\s+(?:(?:in|w)\s+)?{_PERIOD_2027}"
+    r"(?![\s:–-]+(?:graduat\w*|absolwen\w*)\b)|"
+    rf"\b(?:{_SEASON}\s+{_YEAR_2027}|{_YEAR_2027}\s+{_SEASON})\s+{_INTERNSHIP}\b"
+)
 
 
 def list_jobs(
@@ -48,6 +91,19 @@ def list_jobs(
             )
             if hide_applied:
                 filters.append(~Job.application.has(Application.status.in_(APPLIED_STATUSES)))
+    if view == "internships_2027":
+        filters.extend(
+            [
+                Job.is_internship,
+                or_(
+                    and_(
+                        Job.title.regexp_match(_YEAR_2027),
+                        ~Job.title.regexp_match(_GRADUATION_2027),
+                    ),
+                    Job.description.regexp_match(f"(?im)(?:{_START_2027}|{_PROGRAM_2027})"),
+                ),
+            ]
+        )
     selected_days = 7 if days is None and view == "new" else days
     if selected_days:
         filters.append(Job.date_discovered >= utcnow() - timedelta(days=selected_days))

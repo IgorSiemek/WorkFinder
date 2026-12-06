@@ -20,16 +20,19 @@ STATUS_LABELS = (
     "Wygasła",
 )
 STATUSES = dict(zip(APPLICATION_STATUSES, STATUS_LABELS, strict=True))
+NEW_OFFERS_BUTTON = {"text": "Nowe oferty", "callback_data": "list:new:1"}
+INTERNSHIPS_2027_BUTTON = {"text": "Staże 2027", "callback_data": "list:internships_2027:1"}
 MENU = {
     "inline_keyboard": [
         [
-            {"text": "Nowe oferty", "callback_data": "list:new:1"},
+            NEW_OFFERS_BUTTON,
             {"text": "Zapisane", "callback_data": "list:saved:1"},
         ],
         [
             {"text": "Moje aplikacje", "callback_data": "list:applications:1"},
             {"text": "Szukaj teraz", "callback_data": "search"},
         ],
+        [INTERNSHIPS_2027_BUTTON],
     ]
 }
 
@@ -42,19 +45,19 @@ def job_card(job: Job, *, detailed: bool = False) -> dict:
     from app.services.applications import workday_host
 
     text = (
-        f"<b>{escape(job.title[:300])}</b>\n{escape(job.company[:200])}\n"
-        f"{escape(job.location[:240])} · {escape(job.remote_type)}\n"
+        f"<b>{escape(job.title[:300])}</b>\n<i>{escape(job.company[:200])}</i>\n"
+        f"{escape(job.location[:240])} · {escape(job.remote_type)}\n\n"
         f"Dopasowanie <b>{job.match_score}/100</b> · #{job.id}\n"
         f"Publikacja {job.date_posted.isoformat() if job.date_posted else 'brak daty'}\n"
         f"Znaleziono {job.date_discovered:%Y-%m-%d}"
     )
     if job.skills:
-        text += "\nUmiejętności · " + escape(", ".join(job.skills[:6])[:250])
+        text += "\n\n<b>Umiejętności</b> · " + escape(", ".join(job.skills[:6])[:250])
     if job.missing_skills:
-        text += "\nBraki w profilu · " + escape(", ".join(job.missing_skills[:4])[:200])
+        text += "\n<b>Braki w profilu</b> · " + escape(", ".join(job.missing_skills[:4])[:200])
     if job.application:
         app = job.application
-        text += "\nStatus · " + STATUSES.get(app.status, escape(app.status))
+        text += "\n\n<b>Status · " + STATUSES.get(app.status, escape(app.status)) + "</b>"
         if app.next_action_date:
             text += f"\nKolejne działanie · {app.next_action_date}"
         if detailed:
@@ -78,8 +81,9 @@ def job_card(job: Job, *, detailed: bool = False) -> dict:
         reasons = "\n".join(
             f"{item['points']:+} {item['label']}" for item in job.match_explanation[:8]
         )
-        text += "\n\n" + escape(reasons[:500])
-        text += "\n\n" + escape(job.description[:1100] or "Brak opisu")
+        if reasons:
+            text += "\n\n<b>Szczegóły dopasowania</b>\n" + escape(reasons[:500])
+        text += "\n\n<b>Opis oferty</b>\n" + escape(job.description[:1100] or "Brak opisu")
     rows = [[{"text": "Otwórz ofertę", "url": job.original_url}]]
     actions = []
     if not job.application:

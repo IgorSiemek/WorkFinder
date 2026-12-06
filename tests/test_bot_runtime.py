@@ -151,16 +151,46 @@ def test_search_summary_counts_imports_and_the_filtered_new_view(session, monkey
     jobs[4].is_active = False
     jobs[5].date_discovered = utcnow() - timedelta(days=8)
     jobs[6].title = "Senior Finance Analyst"
+    jobs[0].title = "Finance Internship 2027"
     session.add_all(jobs)
     session.commit()
-    result = SimpleNamespace(id=51, new_jobs=7, jobs_found=7, errors=0, provider_runs=[])
+    result = SimpleNamespace(id=51, status="completed", new_jobs=7, errors=0, provider_runs=[])
     monkeypatch.setattr(runtime, "run_search", lambda *args, **kwargs: result)
     runtime.BotRuntime(None, controller).search()
     session.expire_all()
-    text = session.scalar(select(BotMessage)).payload["text"]
-    assert "Nowe zapisane w bazie · 7" in text
-    assert "Oferty w /new · 1 (7 dni, od 60 pkt)" in text
+    payload = session.scalar(select(BotMessage)).payload
+    text = payload["text"]
+    assert "Nowe oferty dodane do bazy · <b>7</b>" in text
+    assert "Oferty z ostatnich 7 dni · <b>1</b>" in text
+    assert "Aktywne staże na 2027 rok · <b>1</b>" in text
+    buttons = payload["reply_markup"]["inline_keyboard"][0]
+    assert [button["callback_data"] for button in buttons] == [
+        "list:internships_2027:1",
+        "list:new:1",
+    ]
     assert controller.listing(session, "new", 1)[0]["text"].splitlines()[0].endswith("· 1")
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_search_summary_explains_empty_results(session, monkeypatch, checked):
+    monkeypatch.setattr(runtime, "SessionLocal", sessionmaker(bind=session.get_bind()))
+    controller = BotController(42, validate_config({"search_times": []}))
+    controller.set_state(session, "started_at", utcnow().isoformat())
+    session.commit()
+    result = SimpleNamespace(
+        id=52,
+        status="completed" if checked else "completed_with_errors",
+        new_jobs=0,
+        errors=0 if checked else 1,
+        provider_runs=[SimpleNamespace(status="success" if checked else "failed")],
+    )
+    monkeypatch.setattr(runtime, "run_search", lambda *args, **kwargs: result)
+    runtime.BotRuntime(None, controller).search()
+
+    text = session.scalar(select(BotMessage)).payload["text"]
+    assert ("Brak nowych ofert w tym skanie." in text) is checked
+    assert ("Szczegóły w /health." in text) is not checked
+    assert "Brak aktywnych ofert stażu na 2027 rok." in text
 
 
 def test_backup_cli_works_when_json_is_invalid(session, monkeypatch, tmp_path, capsys):

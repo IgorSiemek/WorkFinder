@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
@@ -65,3 +65,49 @@ def test_new_jobs_hide_applied_and_support_day_window(session: Session, monkeypa
     assert recent.application.status == "Applied"
     assert recent.application.date_applied is not None
     assert len(calls) == 1
+
+
+def test_2027_internships_use_program_dates_in_polish_and_english(session: Session) -> None:
+    matching = {
+        "Summer Internship 2027": "Applications opened in 2026.",
+        "Summer Placement 2027": "Applications are open.",
+        "Program stażowy 2027 w finansach": "Rekrutacja trwa do grudnia 2026.",
+        "Program praktyk letnich 2027": "Rekrutacja jest otwarta.",
+        "Finance Intern": "The internship runs from June to August 2027.",
+        "Staż w analizie danych": "Staż rozpocznie się w lipcu 2027 roku.",
+        "Praktyki IT": "Termin praktyk: 01.07.2027.",
+        "Customer Support Intern": "Join our 2027 Summer Internship program.",
+    }
+    outside_year = {
+        "Staż w HR": "Rok ukończenia studiów: 2027. Termin stażu: grudzień 2026.",
+        "Risk Intern for 2027 graduates": "Internship starts in December 2026.",
+        "Internship — graduating in June 2027": "Published this month.",
+        "Data Intern": "Apply by January 2027. Internship starts in October 2026.",
+        "Finance Internship": "Applications start in 2027. Internship starts in June 2028.",
+        "Reporting Intern": "Applications start: January 2027. Internship starts in June 2028.",
+        "IT Internship": "This internship is for 2027 graduates.",
+        "Working Student": "Graduating in 2027 is preferred.",
+        "Praktyki w marketingu": "Brak informacji o terminie programu.",
+    }
+    for title, description in (matching | outside_year).items():
+        job = _job(title, age_days=20)
+        job.employment_type = "Not specified"
+        job.description = description
+        job.date_posted = date(2026, 12, 1) if title in matching else date(2027, 1, 1)
+        session.add(job)
+    expired = _job("Staż 2027 wygasły", age_days=20)
+    expired.is_active = False
+    skipped = _job("Staż 2027 pominięty", age_days=20)
+    skipped.ignored = True
+    applied = _job("Staż 2027 z aplikacją", age_days=20)
+    applied.application = Application(status="Applied")
+    regular = _job("Financial Analyst 2027", age_days=20)
+    regular.employment_type = "Full time"
+    session.add_all([expired, skipped, applied, regular])
+    session.commit()
+
+    page_one, total = list_jobs(session, "internships_2027", page_size=4)
+    page_two, second_total = list_jobs(session, "internships_2027", page=2, page_size=4)
+
+    assert total == second_total == len(matching)
+    assert {job.title for job in page_one + page_two} == set(matching)

@@ -32,6 +32,7 @@ from app.services.seed import seed_defaults
 from app.telegram.client import TelegramClient, TelegramError
 from app.telegram.controller import BotController
 from app.telegram.delivery import deliver_one, queue_notifications, recover_delivery
+from app.telegram.views import INTERNSHIPS_2027_BUTTON, NEW_OFFERS_BUTTON
 
 logger = logging.getLogger(__name__)
 
@@ -96,45 +97,78 @@ class BotRuntime:
             for user_id in self.controller.allowed_user_ids(session)
         ]
 
-    def notify_search(self, session, key: str, text: str) -> None:  # noqa: ANN001
+    def notify_search(
+        self, session, key: str, text: str, *, reply_markup: dict | None = None
+    ) -> None:  # noqa: ANN001
         requesters = self.controller.state(session, "search_requesters", [])
+        payload = {"text": text}
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
         for recipient in self.controllers(session):
             if recipient.state(session, "started_at") and (
                 recipient.owner_id in requesters or not recipient.state(session, "paused")
             ):
-                recipient.queue(session, key, {"text": text})
+                recipient.queue(session, key, payload)
 
     def search(self) -> None:
         controller = self.controller
         with SessionLocal() as session:
             try:
                 result = run_search(session, source_names=controller.config["sources"])
+                today = controller.today()
                 _, visible_new = list_jobs(
                     session,
                     "new",
                     minimum_score=controller.config["minimum_score"],
-                    today=controller.today(),
+                    today=today,
+                )
+                _, visible_internships_2027 = list_jobs(
+                    session,
+                    "internships_2027",
+                    minimum_score=controller.config["minimum_score"],
+                    today=today,
+                    page_size=1,
                 )
                 rate_limited = sum(
                     provider.status == "rate_limited" for provider in result.provider_runs
                 )
-                limit_note = (
-                    f"Źródeł pominiętych przez limit HTTP 429 · {rate_limited}\n"
-                    if rate_limited
-                    else ""
+                heading = (
+                    "Wyszukiwanie przerwane" if result.status == "failed" else "Wyniki wyszukiwania"
                 )
+                lines = [f"<b>{heading}</b>", ""]
+                if result.new_jobs:
+                    lines.append(f"Nowe oferty dodane do bazy · <b>{result.new_jobs}</b>")
+                elif result.status != "failed":
+                    checked = any(
+                        provider.status in {"success", "partial"}
+                        for provider in result.provider_runs
+                    )
+                    lines.append(
+                        "<b>Brak nowych ofert w tym skanie.</b>"
+                        if checked
+                        else "Nie udało się potwierdzić dostępności ofert w źródłach."
+                    )
+                buttons = [INTERNSHIPS_2027_BUTTON]
+                if visible_new:
+                    lines.append(f"Oferty z ostatnich 7 dni · <b>{visible_new}</b>")
+                    buttons.append(NEW_OFFERS_BUTTON)
+                elif result.new_jobs:
+                    lines.append("Brak ofert z ostatnich 7 dni pasujących do profilu.")
+                lines.append(
+                    f"Aktywne staże na 2027 rok · <b>{visible_internships_2027}</b>"
+                    if visible_internships_2027
+                    else "Brak aktywnych ofert stażu na 2027 rok."
+                )
+                if result.errors:
+                    lines.extend(["", f"Błędy podczas skanu · {result.errors}"])
+                    if rate_limited:
+                        lines.append(f"Źródła z limitem zapytań · {rate_limited}")
+                    lines.append("Szczegóły w /health.")
                 self.notify_search(
                     session,
                     f"search:{result.id}",
-                    (
-                        "<b>Wyszukiwanie zakończone</b>\n"
-                        f"Nowe zapisane w bazie · {result.new_jobs}\n"
-                        f"Oferty w /new · {visible_new} "
-                        f"(7 dni, od {controller.config['minimum_score']} pkt)\n"
-                        f"Znalezione w skanie · {result.jobs_found}\n"
-                        f"Błędów · {result.errors}\n{limit_note}"
-                        "Stan źródeł sprawdzisz pod /health."
-                    ),
+                    "\n".join(lines),
+                    reply_markup={"inline_keyboard": [buttons]},
                 )
             except Exception:
                 session.rollback()
@@ -142,7 +176,7 @@ class BotRuntime:
                 self.notify_search(
                     session,
                     f"search-error:{utcnow().isoformat()}",
-                    "Wyszukiwanie przerwane. Sprawdź /health i logi procesu.",
+                    "<b>Wyszukiwanie przerwane</b>\n\nSprawdź /health i logi procesu.",
                 )
             finally:
                 controller.set_state(session, "search_running", False)
@@ -402,6 +436,7 @@ async def run_bot(config: dict) -> None:
                 for command, description in (
                     ("start", "Menu WorkFinder"),
                     ("new", "Nowe oferty"),
+                    ("staze2027", "Staże 2027"),
                     ("saved", "Zapisane oferty"),
                     ("applications", "Moje aplikacje"),
                     ("search", "Szukaj teraz"),

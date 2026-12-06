@@ -10,6 +10,7 @@ from app.scrapers.deloitte import DeloitteSource
 from app.scrapers.early_careers import ICIMSSource, LundbeckSource, TEConnectivitySource
 from app.scrapers.employer_feeds import AliorSource, HitachiSource, PhenomSource
 from app.scrapers.ibm import IBMSource
+from app.scrapers.pracuj import PracujSource
 from app.scrapers.structured_careers import SmartRecruitersSource, TauronSource
 from app.scrapers.workday import WorkdayConfig, WorkdaySource
 
@@ -283,7 +284,7 @@ def enabled_sources() -> list[JobSource]:
                 if isinstance(source, WorkdaySource)
             ],
         ]
-    return [ArbeitnowSource(), *_company_sources()]
+    return [ArbeitnowSource(), PracujSource(), *_company_sources()]
 
 
 def company_career_pages() -> dict[str, dict[str, str]]:
@@ -317,7 +318,6 @@ def provider_catalog() -> list[ProviderInfo]:
     ]
     requested = [
         "LinkedIn Jobs",
-        "Pracuj.pl",
         "Talent Days",
         "EY",
         "PwC",
