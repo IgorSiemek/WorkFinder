@@ -120,6 +120,43 @@ def test_more_offers_shows_lower_scores_without_queuing_alerts(session, job):
     assert session.scalar(select(func.count(BotMessage.id))) == 0
 
 
+def test_more_offer_filters_keep_the_selection_across_pages(session, job):
+    controller = BotController(42, validate_config({"minimum_score": 60, "page_size": 1}))
+    job.match_score = 50
+    extras = [
+        ("Data Analyst Intern", "On-site", []),
+        ("Analytics Intern", "On-site", ["Data Analytics"]),
+        ("Operations Intern", "Hybrid", []),
+    ]
+    for index, (title, mode, categories) in enumerate(extras):
+        url = f"https://example.com/filtered/{index}"
+        session.add(
+            Job(
+                title=title,
+                company="Example",
+                source="Test",
+                original_url=url,
+                canonical_url=url,
+                job_hash=f"filter-{index}",
+                remote_type=mode,
+                categories=categories,
+                match_score=50,
+            )
+        )
+    session.commit()
+
+    first = controller.callback(session, "list:more:data:1")
+    next_page = first[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    second = controller.callback(session, next_page)
+    assert next_page == "list:more:data:2"
+    assert {page[1]["text"].splitlines()[0] for page in (first, second)} == {
+        "<b>Data Analyst Intern</b>",
+        "<b>Analytics Intern</b>",
+    }
+    assert "Finance Intern" in controller.callback(session, "list:more:finance:1")[1]["text"]
+    assert "Operations Intern" in controller.callback(session, "list:more:hybrid:1")[1]["text"]
+
+
 @pytest.mark.parametrize(
     ("command", "message"),
     [
@@ -332,6 +369,27 @@ def test_reminders_use_warsaw_day_and_skip_closed_processes(session, controller,
     assert ":reminder:" in message.dedup_key
     assert "2026-11-11" in message.dedup_key
     job.application.status = "Rejected"
+    session.commit()
+    assert prepare_message(session, controller) is None
+    assert message.status == "cancelled"
+
+
+def test_deadline_reminder_is_queued_once_and_cancelled_after_application(session, job):
+    controller = BotController(42, validate_config({"reminder_time": "00:00"}))
+    now = utcnow()
+    tomorrow = controller.today() + timedelta(days=1)
+    controller.set_state(session, "started_at", (now - timedelta(days=1)).isoformat())
+    job.application_deadline = tomorrow
+    job.application = Application(status="Saved")
+    session.commit()
+
+    queue_notifications(session, controller, now)
+    queue_notifications(session, controller, now)
+    message = session.scalars(select(BotMessage)).one()
+    assert message.dedup_key.endswith(f":reminder:{job.id}:{tomorrow}:deadline")
+    assert "Termin zgłoszeń mija jutro" in message.payload["text"]
+
+    job.application.status = "Applied"
     session.commit()
     assert prepare_message(session, controller) is None
     assert message.status == "cancelled"

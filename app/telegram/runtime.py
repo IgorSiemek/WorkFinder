@@ -32,7 +32,12 @@ from app.services.seed import seed_defaults
 from app.telegram.client import TelegramClient, TelegramError
 from app.telegram.controller import BotController
 from app.telegram.delivery import deliver_one, queue_notifications, recover_delivery
-from app.telegram.views import INTERNSHIPS_2027_BUTTON, MORE_OFFERS_BUTTON, NEW_OFFERS_BUTTON
+from app.telegram.views import (
+    INTERNSHIPS_2027_BUTTON,
+    MORE_OFFERS_BUTTON,
+    NEW_OFFERS_BUTTON,
+    button,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +121,14 @@ class BotRuntime:
             try:
                 result = run_search(session, source_names=controller.config["sources"])
                 today = controller.today()
+                _, visible_from_scan = list_jobs(
+                    session,
+                    "all",
+                    minimum_score=controller.config["minimum_score"],
+                    today=today,
+                    search_run_id=result.id,
+                    page_size=0,
+                )
                 _, visible_new = list_jobs(
                     session,
                     "new",
@@ -136,19 +149,22 @@ class BotRuntime:
                     "Wyszukiwanie przerwane" if result.status == "failed" else "Wyniki wyszukiwania"
                 )
                 lines = [f"<b>{heading}</b>", ""]
-                if result.new_jobs:
-                    lines.append(f"Nowe oferty dodane do bazy · <b>{result.new_jobs}</b>")
+                if visible_from_scan:
+                    lines.append(f"Nowe oferty pasujące do profilu · <b>{visible_from_scan}</b>")
                 elif result.status != "failed":
                     checked = any(
                         provider.status in {"success", "partial"}
                         for provider in result.provider_runs
                     )
                     lines.append(
-                        "<b>Brak nowych ofert w tym skanie.</b>"
+                        "<b>Brak nowych ofert pasujących do profilu.</b>"
                         if checked
                         else "Nie udało się potwierdzić dostępności ofert w źródłach."
                     )
                 buttons = [INTERNSHIPS_2027_BUTTON]
+                more_buttons = [MORE_OFFERS_BUTTON]
+                if visible_from_scan:
+                    more_buttons.insert(0, button("Nowe w tym skanie", f"list:scan:{result.id}:1"))
                 if visible_new:
                     lines.append(f"Oferty z ostatnich 7 dni · <b>{visible_new}</b>")
                     buttons.append(NEW_OFFERS_BUTTON)
@@ -168,7 +184,7 @@ class BotRuntime:
                     session,
                     f"search:{result.id}",
                     "\n".join(lines),
-                    reply_markup={"inline_keyboard": [buttons, [MORE_OFFERS_BUTTON]]},
+                    reply_markup={"inline_keyboard": [buttons, more_buttons]},
                 )
             except Exception:
                 session.rollback()

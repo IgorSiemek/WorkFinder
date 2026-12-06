@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import cli
 from app.database import Base
-from app.models import Application, BotMessage, BotState, Job, utcnow
+from app.models import Application, BotMessage, BotState, Job, SearchObservation, SearchRun, utcnow
 from app.services.bot_config import validate_config
 from app.telegram import runtime
 from app.telegram.controller import BotController
@@ -128,7 +128,7 @@ def test_due_search_is_persistent_and_repeated_requests_coalesce(session, monkey
     assert not controller.state(session, "search_requested")
 
 
-def test_search_summary_counts_imports_and_the_filtered_new_view(session, monkeypatch):
+def test_search_summary_counts_matching_new_offers_and_links_to_that_scan(session, monkeypatch):
     sessions = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
     monkeypatch.setattr(runtime, "SessionLocal", sessions)
     controller = BotController(42, validate_config({"search_times": [], "minimum_score": 60}))
@@ -143,7 +143,7 @@ def test_search_summary_counts_imports_and_the_filtered_new_view(session, monkey
             canonical_url=f"https://example.com/counts/{index}",
             job_hash=f"counts-{index}",
         )
-        for index in range(7)
+        for index in range(8)
     ]
     jobs[1].match_score = 50
     jobs[2].ignored = True
@@ -152,25 +152,42 @@ def test_search_summary_counts_imports_and_the_filtered_new_view(session, monkey
     jobs[5].date_discovered = utcnow() - timedelta(days=8)
     jobs[6].title = "Senior Finance Analyst"
     jobs[0].title = "Finance Internship 2027"
-    session.add_all(jobs)
+    jobs[7].title = "Previously seen Intern"
+    run = SearchRun(id=51, status="completed", new_jobs=7)
+    session.add_all([run, *jobs])
+    session.flush()
+    session.add_all(
+        SearchObservation(
+            search_run_id=run.id,
+            job_id=job.id,
+            provider="Test",
+            title=job.title,
+            company=job.company,
+            outcome="new" if index != 7 else "duplicate",
+            detail="",
+        )
+        for index, job in enumerate(jobs)
+    )
     session.commit()
-    result = SimpleNamespace(id=51, status="completed", new_jobs=7, errors=0, provider_runs=[])
-    monkeypatch.setattr(runtime, "run_search", lambda *args, **kwargs: result)
+    monkeypatch.setattr(runtime, "run_search", lambda db, **_: db.get(SearchRun, 51))
     runtime.BotRuntime(None, controller).search()
     session.expire_all()
     payload = session.scalar(select(BotMessage)).payload
     text = payload["text"]
-    assert "Nowe oferty dodane do bazy · <b>7</b>" in text
-    assert "Oferty z ostatnich 7 dni · <b>1</b>" in text
+    assert "Nowe oferty pasujące do profilu · <b>1</b>" in text
+    assert "Oferty z ostatnich 7 dni · <b>2</b>" in text
     assert "Aktywne staże na 2027 rok · <b>1</b>" in text
     buttons = payload["reply_markup"]["inline_keyboard"][0]
     assert [button["callback_data"] for button in buttons] == [
         "list:internships_2027:1",
         "list:new:1",
     ]
-    more = payload["reply_markup"]["inline_keyboard"][1][0]
+    scan, more = payload["reply_markup"]["inline_keyboard"][1]
     assert more == {"text": "Więcej ofert", "callback_data": "list:more:1"}
-    assert controller.listing(session, "new", 1)[0]["text"].splitlines()[0].endswith("· 1")
+    scan_results = controller.callback(session, scan["callback_data"])
+    assert len(scan_results) == 2
+    assert "Finance Internship 2027" in scan_results[1]["text"]
+    assert controller.listing(session, "new", 1)[0]["text"].splitlines()[0].endswith("· 2")
 
 
 @pytest.mark.parametrize("checked", [True, False])
@@ -190,7 +207,7 @@ def test_search_summary_explains_empty_results(session, monkeypatch, checked):
     runtime.BotRuntime(None, controller).search()
 
     text = session.scalar(select(BotMessage)).payload["text"]
-    assert ("Brak nowych ofert w tym skanie." in text) is checked
+    assert ("Brak nowych ofert pasujących do profilu." in text) is checked
     assert ("Szczegóły w /health." in text) is not checked
     assert "Brak aktywnych ofert stażu na 2027 rok." in text
 

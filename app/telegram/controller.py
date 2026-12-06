@@ -24,17 +24,24 @@ from app.services.jobs import (
 from app.services.progress import APPLICATION_STATUSES
 from app.telegram.views import MENU, button, job_card, status_keyboard
 
+MORE_OFFER_FILTERS = {
+    "": "Wszystkie",
+    "finance": "Finanse",
+    "data": "Analityka danych",
+    "hybrid": "Hybrydowe",
+}
+
 HELP = """<b>WorkFinder</b>
 /new — nowe oferty z ostatnich 7 dni
 /all — aktywne oferty
-/wiecej — aktywne oferty z niższym progiem dopasowania
+/wiecej — aktywne oferty z niższym progiem i filtrami
 /staze2027 — aktywne staże na 2027 rok i odświeżanie ofert
 /saved — zapisane oferty
 /applications — historia aplikacji
 /ignored — pominięte oferty
 /find tekst — wyszukaj w tytułach i firmach
 /followups — działania na dziś i zaległe
-/reminders on lub off — automatyczne przypomnienia o aplikacjach
+/reminders on lub off — przypomnienia o aplikacjach i terminach zgłoszeń
 /job ID — szczegóły oferty
 /note ID treść — ustaw notatkę (znak - usuwa)
 /date ID RRRR-MM-DD — ustaw przypomnienie (znak - usuwa)
@@ -652,6 +659,11 @@ class BotController:
             return self.request_search(session)
         if action == "list" and len(parts) == 3:
             return self.listing(session, parts[1], int(parts[2]))
+        if action == "list" and len(parts) == 4:
+            if parts[1] == "scan":
+                return self.listing(session, "scan", int(parts[3]), search_run_id=int(parts[2]))
+            if parts[1] == "more":
+                return self.listing(session, "more", int(parts[3]), offer_filter=parts[2])
         if len(parts) < 2:
             raise ValueError("Nieprawidłowy przycisk")
         job_id = int(parts[1])
@@ -689,7 +701,15 @@ class BotController:
         )
         return [{"text": f"<b>{status}</b>\n\nWyniki dostaniesz po zakończeniu skanu."}]
 
-    def listing(self, session: Session, view: str, page: int) -> list[dict]:
+    def listing(
+        self,
+        session: Session,
+        view: str,
+        page: int,
+        *,
+        search_run_id: int | None = None,
+        offer_filter: str = "",
+    ) -> list[dict]:
         listing_text = {
             "new": ("Nowe oferty", "Brak nowych ofert z ostatnich 7 dni."),
             "all": ("Aktywne oferty", "Brak aktywnych ofert pasujących do profilu."),
@@ -698,10 +718,15 @@ class BotController:
             "applications": ("Moje aplikacje", "Brak aplikacji w historii."),
             "ignored": ("Pominięte", "Brak pominiętych ofert."),
             "find": ("Wyniki wyszukiwania", "Brak ofert pasujących do zapytania."),
+            "scan": ("Nowe oferty z tego skanu", "Brak ofert z tego skanu pasujących do profilu."),
             "internships_2027": ("Staże 2027", "Brak aktywnych ofert stażu na 2027 rok."),
         }
         if view not in listing_text or not 1 <= page <= 100000:
             raise ValueError("Nieprawidłowa lista lub numer strony")
+        if offer_filter not in MORE_OFFER_FILTERS:
+            raise ValueError("Nieprawidłowy filtr ofert")
+        if view == "scan" and (search_run_id is None or not session.get(SearchRun, search_run_id)):
+            raise ValueError("Nie znaleziono skanu ofert")
         size = self.config["page_size"]
         query = self.state(session, "find_query", "") if view == "find" else ""
         minimum_score = self.config["minimum_score"]
@@ -715,6 +740,8 @@ class BotController:
             minimum_score=minimum_score,
             query=query,
             today=self.today(),
+            search_run_id=search_run_id,
+            offer_filter=offer_filter,
         )
         title, empty_text = listing_text[view]
         pages = max(1, (total + size - 1) // size)
@@ -734,14 +761,28 @@ class BotController:
             header["reply_markup"] = {
                 "inline_keyboard": [[button("Odśwież oferty", "search")]],
             }
+        if view == "more":
+            filter_buttons = [
+                button(
+                    f"✓ {label}" if value == offer_filter else label,
+                    f"list:more:{value}:1" if value else "list:more:1",
+                )
+                for value, label in MORE_OFFER_FILTERS.items()
+            ]
+            header["reply_markup"] = {"inline_keyboard": [filter_buttons[:2], filter_buttons[2:]]}
         if not total:
             return [header]
         result = [header, *(job_card(job) for job in jobs)]
         navigation = []
+        list_view = view
+        if search_run_id is not None:
+            list_view = f"scan:{search_run_id}"
+        elif offer_filter:
+            list_view = f"more:{offer_filter}"
         if page > 1:
-            navigation.append(button("← Poprzednie", f"list:{view}:{page - 1}"))
+            navigation.append(button("← Poprzednie", f"list:{list_view}:{page - 1}"))
         if page < pages:
-            navigation.append(button("Następne →", f"list:{view}:{page + 1}"))
+            navigation.append(button("Następne →", f"list:{list_view}:{page + 1}"))
         if navigation:
             result.append(
                 {

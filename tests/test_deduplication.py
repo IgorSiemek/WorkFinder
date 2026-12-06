@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from datetime import date
+
 from app.scrapers.base import JobPosting
 from app.services.deduplication import postings_match
 from app.services.search import import_posting
+from app.telegram.views import job_card
 
 
 def posting(title: str, url: str = "https://jobs.example/one", source: str = "A") -> JobPosting:
@@ -75,3 +78,33 @@ def test_distinct_provider_requisitions_are_not_merged_by_similar_titles(session
     session.commit()
     assert outcome == "new"
     assert job_one.id != job_two.id
+
+
+def test_grouped_portal_and_employer_offers_keep_both_links_and_update_deadline(session):
+    employer = posting("Financial Analyst Intern", source="BBH Careers")
+    employer.company = "BBH"
+    employer.source_job_id = "R100"
+    portal = posting("Finance Analyst Internship", "https://other.example/101", "Pracuj.pl")
+    portal.company = "Brown Brothers Harriman (Poland) Sp. z o.o."
+    portal.location = "Kraków, Podgórze"
+    portal.source_job_id = "101"
+    portal.application_deadline = date(2026, 12, 12)
+    first, _ = import_posting(session, employer)
+    duplicate, outcome = import_posting(session, portal)
+    session.commit()
+
+    assert outcome == "duplicate" and duplicate.id == first.id
+    card = job_card(first)
+    assert "Zgłoszenia do 12.12.2026" in card["text"]
+    assert [row[0] for row in card["reply_markup"]["inline_keyboard"][:2]] == [
+        {"text": "BBH Careers", "url": employer.url},
+        {"text": "Pracuj.pl", "url": portal.url},
+    ]
+    portal.application_deadline = date(2026, 12, 15)
+    import_posting(session, portal)
+    assert first.application_deadline == date(2026, 12, 15)
+
+    portal.url = "https://other.example/102"
+    portal.source_job_id = "102"
+    second, outcome = import_posting(session, portal)
+    assert outcome == "new" and second.id != first.id
