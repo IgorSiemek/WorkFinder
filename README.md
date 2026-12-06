@@ -61,6 +61,7 @@ Pliki CV i sesje logowania są przechowywane w `data/applications/`, a profil i 
 | Polecenie | Działanie |
 |---|---|
 | `/new`, `/all` | Nowe oferty z 7 dni lub aktywne staże powyżej progu |
+| `/wiecej` | „Więcej ofert” w menu i podsumowaniu skanu. Pokazuje aktywne oferty od 45 pkt lub od progu profilu, jeśli jest niższy |
 | `/staze2027` | Aktywne staże na 2027 rok, rozpoznawane po polsku i angielsku. „Odśwież oferty” uruchamia skan źródeł |
 | `/saved`, `/applications`, `/ignored` | Zapisane oferty, historia aplikacji, pominięte |
 | `/saved 2` | Druga strona listy |

@@ -32,7 +32,7 @@ from app.services.seed import seed_defaults
 from app.telegram.client import TelegramClient, TelegramError
 from app.telegram.controller import BotController
 from app.telegram.delivery import deliver_one, queue_notifications, recover_delivery
-from app.telegram.views import INTERNSHIPS_2027_BUTTON, NEW_OFFERS_BUTTON
+from app.telegram.views import INTERNSHIPS_2027_BUTTON, MORE_OFFERS_BUTTON, NEW_OFFERS_BUTTON
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +168,7 @@ class BotRuntime:
                     session,
                     f"search:{result.id}",
                     "\n".join(lines),
-                    reply_markup={"inline_keyboard": [buttons]},
+                    reply_markup={"inline_keyboard": [buttons, [MORE_OFFERS_BUTTON]]},
                 )
             except Exception:
                 session.rollback()
@@ -436,6 +436,7 @@ async def run_bot(config: dict) -> None:
                 for command, description in (
                     ("start", "Menu WorkFinder"),
                     ("new", "Nowe oferty"),
+                    ("wiecej", "Więcej ofert"),
                     ("staze2027", "Staże 2027"),
                     ("saved", "Zapisane oferty"),
                     ("applications", "Moje aplikacje"),

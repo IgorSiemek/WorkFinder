@@ -21,6 +21,7 @@ STATUS_LABELS = (
 )
 STATUSES = dict(zip(APPLICATION_STATUSES, STATUS_LABELS, strict=True))
 NEW_OFFERS_BUTTON = {"text": "Nowe oferty", "callback_data": "list:new:1"}
+MORE_OFFERS_BUTTON = {"text": "Więcej ofert", "callback_data": "list:more:1"}
 INTERNSHIPS_2027_BUTTON = {"text": "Staże 2027", "callback_data": "list:internships_2027:1"}
 MENU = {
     "inline_keyboard": [
@@ -32,7 +33,7 @@ MENU = {
             {"text": "Moje aplikacje", "callback_data": "list:applications:1"},
             {"text": "Szukaj teraz", "callback_data": "search"},
         ],
-        [INTERNSHIPS_2027_BUTTON],
+        [INTERNSHIPS_2027_BUTTON, MORE_OFFERS_BUTTON],
     ]
 }
 
