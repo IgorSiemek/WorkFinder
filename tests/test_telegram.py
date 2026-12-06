@@ -261,6 +261,26 @@ def test_pause_and_changed_offer_cancel_stale_delivery(session, controller, job)
     assert session.scalar(select(BotMessage)).status == "cancelled"
 
 
+def test_stale_publication_stays_out_of_search_and_cancels_queued_alert(session, controller, job):
+    now = utcnow()
+    today = controller.today()
+    controller.set_state(session, "started_at", (now - timedelta(days=1)).isoformat())
+    job.date_posted = today - timedelta(days=8)
+    queue_notifications(session, controller, now)
+    assert session.scalar(select(BotMessage)) is None
+    for command in ("/wiecej", "/find Finance"):
+        assert len(controller.dispatch(session, incoming(1, command))) == 1
+
+    job.date_posted = today - timedelta(days=7)
+    queue_notifications(session, controller, now)
+    assert session.scalar(select(func.count(BotMessage.id))) == 1
+
+    job.date_posted = today - timedelta(days=8)
+    session.commit()
+    assert prepare_message(session, controller) is None
+    assert session.scalar(select(BotMessage)).status == "cancelled"
+
+
 def test_explicit_shared_offer_appears_and_alerts_once(session, job, tmp_path):
     controller = BotController(42, validate_config({"minimum_score": 60}))
     controller.set_state(session, "started_at", (utcnow() - timedelta(days=1)).isoformat())

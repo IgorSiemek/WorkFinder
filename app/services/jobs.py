@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models import Application, CandidateProfile, Job, utcnow
 from app.profiles.scope import active_scope, matching_job_filter, role_matches
@@ -63,6 +64,14 @@ _PROGRAM_2027 = (
 )
 
 
+def recent_offer_filter(today: date, *, now: datetime | None = None) -> ColumnElement[bool]:
+    week = timedelta(days=7)
+    return or_(
+        Job.date_posted.between(today - week, today),
+        and_(Job.date_posted.is_(None), Job.date_discovered >= (now or utcnow()) - week),
+    )
+
+
 def list_jobs(
     session: Session,
     view: str = "new",
@@ -76,6 +85,7 @@ def list_jobs(
     query: str = "",
     today: date | None = None,
 ) -> tuple[list[Job], int]:
+    today = today or date.today()
     filters = [Job.is_demo.is_(False)]
     if view == "ignored":
         filters.append(Job.ignored.is_(True))
@@ -86,9 +96,9 @@ def list_jobs(
         if view == "saved":
             filters.append(Job.application.has(Application.status.in_(["Saved", "Preparing"])))
         else:
-            filters.extend(
-                [matching_job_filter(minimum_score, today or date.today()), Job.is_active.is_(True)]
-            )
+            filters.extend([matching_job_filter(minimum_score, today), Job.is_active.is_(True)])
+            if days is None and not posted_days:
+                filters.append(recent_offer_filter(today))
             if hide_applied:
                 filters.append(~Job.application.has(Application.status.in_(APPLIED_STATUSES)))
     if view == "internships_2027":
@@ -104,11 +114,9 @@ def list_jobs(
                 ),
             ]
         )
-    selected_days = 7 if days is None and view == "new" else days
-    if selected_days:
-        filters.append(Job.date_discovered >= utcnow() - timedelta(days=selected_days))
+    if days:
+        filters.append(Job.date_discovered >= utcnow() - timedelta(days=days))
     if posted_days:
-        today = today or date.today()
         filters.extend(
             [
                 Job.date_posted >= today - timedelta(days=posted_days - 1),

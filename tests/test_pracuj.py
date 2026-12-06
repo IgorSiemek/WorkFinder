@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 import httpx
 from sqlalchemy import select
@@ -117,7 +118,7 @@ def test_search_imports_pracuj_without_configuration_and_keeps_stable_ids(sessio
         == len(session.scalars(select(JobOccurrence)).all())
         == 2
     )
-    jobs = list_jobs(session, "internships_2027", minimum_score=60)[0]
+    jobs = list_jobs(session, "internships_2027", minimum_score=60, today=date(2026, 10, 6))[0]
     assert {job.title for job in jobs} == {"Staż w zespole finansowym", "Data Analyst Intern"}
     assert all(job.date_posted.isoformat() == "2026-10-01" for job in jobs)
     assert all("?" not in job.original_url for job in jobs)
