@@ -5,11 +5,18 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import String, case, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models import BotMessage, Job, utcnow
 from app.profiles.scope import matching_job_filter
-from app.services.jobs import follow_ups, get_job, recent_offer_filter
+from app.services.jobs import (
+    UNSUBMITTED_STATUSES,
+    follow_ups,
+    get_job,
+    open_offer_filter,
+    recent_offer_filter,
+    upcoming_deadlines,
+)
 from app.services.progress import CLOSED_STATUSES
 from app.telegram.client import TelegramError
 from app.telegram.controller import BotController
@@ -34,12 +41,13 @@ def queue_notifications(session: Session, controller: BotController, now: dateti
             Job.is_demo.is_(False),
             matching_job_filter(controller.config["minimum_score"], local.date()),
             recent_offer_filter(local.date(), now=now),
-            Job.is_active.is_(True),
+            open_offer_filter(local.date()),
             Job.ignored.is_(False),
             ~Job.application.has(),
             Job.date_discovered >= datetime.fromisoformat(started),
             ~existing,
         )
+        .options(selectinload(Job.occurrences))
         .order_by(Job.match_score.desc(), Job.id)
         .limit(100)
     ).all()
@@ -50,13 +58,21 @@ def queue_notifications(session: Session, controller: BotController, now: dateti
         and local.strftime("%H:%M") >= controller.config["reminder_time"]
     ):
         for application in follow_ups(session, local.date()):
+            card = job_card(application.job)
             controller.queue(
                 session,
                 f"reminder:{application.job_id}:{application.next_action_date}:{local.date()}",
                 {
-                    **job_card(application.job),
-                    "text": "<b>Przypomnienie</b>\n" + job_card(application.job)["text"],
+                    **card,
+                    "text": "<b>Przypomnienie</b>\n" + card["text"],
                 },
+            )
+        for job in upcoming_deadlines(session, local.date()):
+            card = job_card(job)
+            controller.queue(
+                session,
+                f"reminder:{job.id}:{job.application_deadline}:deadline",
+                {**card, "text": "<b>Termin zgłoszeń mija jutro</b>\n\n" + card["text"]},
             )
     session.commit()
 
@@ -116,19 +132,31 @@ def prepare_message(session: Session, controller: BotController) -> BotMessage |
             session.commit()
             return None
         today = now.replace(tzinfo=UTC).astimezone(ZoneInfo(controller.config["timezone"])).date()
+        deadline_reminder = key[0] == "reminder" and key[3] == "deadline"
         if key[0] == "job":
             eligible = (
-                job.is_active
-                and not job.ignored
+                not job.ignored
                 and not job.application
                 and session.scalar(
                     select(Job.id).where(
                         Job.id == job.id,
                         matching_job_filter(controller.config["minimum_score"], today),
                         recent_offer_filter(today, now=now),
+                        open_offer_filter(today),
                     )
                 )
                 is not None
+            )
+        elif deadline_reminder:
+            deadline = today + timedelta(days=1)
+            eligible = bool(
+                controller.state(session, "reminders_enabled", True)
+                and job.is_active
+                and not job.ignored
+                and job.application
+                and job.application.status in UNSUBMITTED_STATUSES
+                and job.application_deadline == deadline
+                and str(deadline) == key[2]
             )
         else:
             app = job.application
@@ -143,7 +171,9 @@ def prepare_message(session: Session, controller: BotController) -> BotMessage |
             session.commit()
             return None
         card = job_card(job)
-        if key[0] == "reminder":
+        if deadline_reminder:
+            card["text"] = "<b>Termin zgłoszeń mija jutro</b>\n\n" + card["text"]
+        elif key[0] == "reminder":
             card["text"] = "<b>Przypomnienie</b>\n" + card["text"]
         message.payload = {**message.payload, **card}
     message.status = "sending"

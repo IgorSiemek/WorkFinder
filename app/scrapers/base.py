@@ -33,6 +33,7 @@ class JobPosting:
     salary_currency: str | None = None
     date_posted: date | None = None
     raw_payload: dict[str, Any] = field(default_factory=dict)
+    application_deadline: date | None = None
 
 
 class JobSource(ABC):

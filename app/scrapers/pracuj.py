@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from itertools import count
 from urllib.parse import unquote, urlsplit
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -20,6 +21,7 @@ PAGE_SIZE = 8  # The search tool paginates grouped offers in pages of eight.
 MAX_PAGES = 12
 MAX_DETAILS = 48
 SEARCH_TERMS = ["staż", "praktyki", "internship", "trainee", "student placement", "working student"]
+WARSAW = ZoneInfo("Europe/Warsaw")
 
 
 class PracujMcp:
@@ -131,19 +133,22 @@ def _remote_type(group: dict, details: dict) -> str:
     return "On-site"
 
 
-def _expired(value: object) -> bool:
-    if isinstance(value, str):
-        try:
-            expires = datetime.fromisoformat(value)
-            return (expires if expires.tzinfo else expires.replace(tzinfo=UTC)) <= datetime.now(UTC)
-        except ValueError:
-            pass
-    return False
+def _expiration(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        if len(value) == 10:
+            return datetime.combine(date.fromisoformat(value), time.max, tzinfo=WARSAW)
+        expires = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return expires if expires.tzinfo else expires.replace(tzinfo=WARSAW)
 
 
 def _posting(group: dict, offer: dict, details: dict) -> JobPosting | None:
     identifier = offer["partitionId"]
-    if _expired(details.get("expiresAt") or group.get("expiresAt")):
+    expires = _expiration(details.get("expiresAt")) or _expiration(group.get("expiresAt"))
+    if expires is not None and expires <= datetime.now(UTC):
         return None
     url = _offer_url(offer.get("offerAbsoluteUri"), identifier)
     title = plain_text(group.get("jobTitle"))
@@ -187,6 +192,7 @@ def _posting(group: dict, offer: dict, details: dict) -> JobPosting | None:
         description=description[:24_000],
         date_posted=posted,
         raw_payload={"discovery": "pracuj-mcp", "_publication_check": date_evidence(evidence, url)},
+        application_deadline=expires.astimezone(WARSAW).date() if expires else None,
     )
 
 

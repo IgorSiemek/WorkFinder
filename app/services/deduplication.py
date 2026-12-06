@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from contextlib import suppress
 from difflib import SequenceMatcher
 
@@ -15,6 +16,13 @@ from app.services.normalization import (
     normalize_location,
     normalize_title,
 )
+
+_BBH_NAMES = {"bbh", "brown brothers harriman", "brown brothers harriman poland"}
+
+
+def _company_key(value: str) -> str:
+    normalized = normalize_company(value)
+    return "bbh" if normalized in _BBH_NAMES else normalized
 
 
 def similarity(left: str, right: str) -> float:
@@ -36,12 +44,20 @@ def postings_match(left: JobPosting | Job, right: JobPosting | Job) -> bool:
     # Different requisitions from one provider remain separate even with similar titles.
     if left.source == right.source and left_source_id and right_source_id:
         return False
-    if normalize_company(left.company) != normalize_company(right.company):
+    if _company_key(left.company) != _company_key(right.company):
         return False
-    if normalize_location(left.location) != normalize_location(right.location):
+    left_location = normalize_location(left.location)
+    right_location = normalize_location(right.location)
+    if left_location != right_location and not (
+        "krakow" in left_location.split() and "krakow" in right_location.split()
+    ):
         return False
     left_title = normalize_title(left.title)
     right_title = normalize_title(right.title)
+    left_years = set(re.findall(r"\b20\d{2}\b", left_title))
+    right_years = set(re.findall(r"\b20\d{2}\b", right_title))
+    if left_years and right_years and left_years.isdisjoint(right_years):
+        return False
     generic_title_words = {
         "analyst",
         "intern",
@@ -94,6 +110,19 @@ def find_duplicate(session: Session, posting: JobPosting) -> Job | None:
     direct = find_exact_duplicate(session, posting)
     if direct:
         return direct
-    company_token = posting.company.split()[0][:40]
-    candidates = session.scalars(select(Job).where(Job.company.ilike(f"%{company_token}%"))).all()
+    tokens = (
+        ("BBH", "Brown") if _company_key(posting.company) == "bbh" else posting.company.split()[:1]
+    )
+    if not tokens:
+        return None
+    query = select(Job).where(or_(*(Job.company.ilike(f"%{token[:40]}%") for token in tokens)))
+    if posting.source_job_id:
+        query = query.where(
+            ~Job.occurrences.any(
+                (JobOccurrence.source == posting.source)
+                & JobOccurrence.source_job_id.is_not(None)
+                & (JobOccurrence.source_job_id != posting.source_job_id)
+            )
+        )
+    candidates = session.scalars(query.order_by(Job.id))
     return next((job for job in candidates if postings_match(job, posting)), None)

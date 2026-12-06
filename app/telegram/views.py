@@ -4,6 +4,7 @@ from html import escape
 
 from app.models import Job
 from app.scrapers.common import is_talent_pool
+from app.services.normalization import canonicalize_url
 from app.services.progress import APPLICATION_STATUSES
 
 STATUS_LABELS = (
@@ -42,6 +43,25 @@ def button(text: str, data: str) -> dict:
     return {"text": text, "callback_data": data}
 
 
+def offer_links(job: Job) -> list[list[dict]]:
+    links = {job.source: job.original_url}
+    seen = {job.canonical_url}
+    for occurrence in sorted(job.occurrences, key=lambda item: (item.source, item.url)):
+        if occurrence.source in links:
+            continue
+        try:
+            canonical = canonicalize_url(occurrence.url)
+        except ValueError:
+            continue
+        if canonical not in seen:
+            seen.add(canonical)
+            links[occurrence.source] = occurrence.url
+    return [
+        [{"text": source if len(links) > 1 else "Otwórz ofertę", "url": url}]
+        for source, url in list(links.items())[:6]
+    ]
+
+
 def job_card(job: Job, *, detailed: bool = False) -> dict:
     from app.services.applications import workday_host
 
@@ -52,6 +72,8 @@ def job_card(job: Job, *, detailed: bool = False) -> dict:
         f"Publikacja {job.date_posted.isoformat() if job.date_posted else 'brak daty'}\n"
         f"Znaleziono {job.date_discovered:%Y-%m-%d}"
     )
+    if job.application_deadline:
+        text += f"\n<b>Zgłoszenia do {job.application_deadline:%d.%m.%Y}</b>"
     if job.skills:
         text += "\n\n<b>Umiejętności</b> · " + escape(", ".join(job.skills[:6])[:250])
     if job.missing_skills:
@@ -85,7 +107,7 @@ def job_card(job: Job, *, detailed: bool = False) -> dict:
         if reasons:
             text += "\n\n<b>Szczegóły dopasowania</b>\n" + escape(reasons[:500])
         text += "\n\n<b>Opis oferty</b>\n" + escape(job.description[:1100] or "Brak opisu")
-    rows = [[{"text": "Otwórz ofertę", "url": job.original_url}]]
+    rows = offer_links(job)
     actions = []
     if not job.application:
         actions.append(button("Zapisz", f"save:{job.id}"))

@@ -38,6 +38,7 @@ from app.services.normalization import canonicalize_url, job_hash
 from app.services.publication_dates import refresh_posting_dates, save_date_evidence
 
 logger = logging.getLogger(__name__)
+_DEADLINE_SOURCE = "_application_deadline_source"
 
 DEFAULT_KEYWORDS = [
     "analyst",
@@ -82,6 +83,9 @@ def _new_job(posting: JobPosting, profile: CandidateProfile | None) -> Job:
     payload = dict(posting.raw_payload)
     payload.pop(MANUAL_SCORE_FLOOR_KEY, None)
     payload.pop(SHARED_INCLUDE_JOB_KEY, None)
+    payload.pop(_DEADLINE_SOURCE, None)
+    if posting.application_deadline is not None:
+        payload[_DEADLINE_SOURCE] = posting.source
     job = Job(
         source=posting.source,
         source_job_id=posting.source_job_id,
@@ -101,6 +105,7 @@ def _new_job(posting: JobPosting, profile: CandidateProfile | None) -> Job:
         requirements=posting.requirements,
         responsibilities=posting.responsibilities,
         date_posted=posting.date_posted,
+        application_deadline=posting.application_deadline,
         job_hash=job_hash(posting.company, posting.title, posting.location, posting.description),
         raw_payload=payload,
     )
@@ -159,6 +164,13 @@ def import_posting(
             )
         if evidence := posting.raw_payload.get("_publication_check"):
             save_date_evidence(duplicate, evidence)
+        payload = duplicate.raw_payload or {}
+        if posting.application_deadline is not None and (
+            duplicate.application_deadline is None
+            or payload.get(_DEADLINE_SOURCE) == posting.source
+        ):
+            duplicate.application_deadline = posting.application_deadline
+            duplicate.raw_payload = {**payload, _DEADLINE_SOURCE: posting.source}
         if len(posting.description) > len(duplicate.description) or was_talent_pool:
             duplicate.description = posting.description
         _add_occurrence(session, duplicate, posting)

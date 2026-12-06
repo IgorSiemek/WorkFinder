@@ -17,6 +17,7 @@ def offer_group(identifier, title, *, company="Example", city="Kraków", mode="P
         "jobTitle": title,
         "companyName": company,
         "publishedAt": "2026-10-15T07:30:00Z",
+        "expiresAt": "2099-12-01T23:30:00Z",
         "jobDescription": "Finance reporting and Power BI.",
         "workModes": [mode],
         "typesOfContract": ["Umowa zlecenie"],
@@ -121,6 +122,7 @@ def test_search_imports_pracuj_without_configuration_and_keeps_stable_ids(sessio
     jobs = list_jobs(session, "internships_2027", minimum_score=60, today=date(2026, 10, 6))[0]
     assert {job.title for job in jobs} == {"Staż w zespole finansowym", "Data Analyst Intern"}
     assert all(job.date_posted.isoformat() == "2026-10-01" for job in jobs)
+    assert all(job.application_deadline == date(2099, 12, 2) for job in jobs)
     assert all("?" not in job.original_url for job in jobs)
 
 
