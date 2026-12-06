@@ -27,6 +27,7 @@ from app.telegram.views import MENU, button, job_card, status_keyboard
 HELP = """<b>WorkFinder</b>
 /new — nowe oferty z ostatnich 7 dni
 /all — aktywne oferty
+/staze2027 — aktywne staże na 2027 rok i odświeżanie ofert
 /saved — zapisane oferty
 /applications — historia aplikacji
 /ignored — pominięte oferty
@@ -377,7 +378,7 @@ class BotController:
                 self.set_state(session, "started_at", utcnow().isoformat())
             return [
                 {
-                    "text": "<b>WorkFinder</b>\nWybierz oferty lub uruchom wyszukiwanie.",
+                    "text": "<b>WorkFinder</b>\n\nWybierz listę ofert lub uruchom wyszukiwanie.",
                     "reply_markup": MENU,
                 }
             ]
@@ -392,6 +393,7 @@ class BotController:
         views = {
             "new": "new",
             "all": "all",
+            "staze2027": "internships_2027",
             "saved": "saved",
             "applications": "applications",
             "ignored": "ignored",
@@ -406,14 +408,7 @@ class BotController:
         if command == "job":
             return [job_card(get_job(session, int(argument)), detailed=True)]
         if command == "search":
-            self.set_state(session, "search_requested", True)
-            return [
-                {
-                    "text": "Wyszukiwanie trwa."
-                    if self.state(session, "search_running", scope=self.admin_scope)
-                    else "Wyszukiwanie zaplanowane. Wynik dostaniesz po zakończeniu."
-                }
-            ]
+            return self.request_search(session)
         if command in {"pause", "resume"}:
             self.set_state(session, "paused", command == "pause")
             return [
@@ -652,8 +647,7 @@ class BotController:
             self.set_state(session, "form_field", None)
             return [{"text": "Działanie przyjęte. Poczekaj na aktualny formularz."}]
         if action == "search":
-            self.set_state(session, "search_requested", True)
-            return [{"text": "Wyszukiwanie zaplanowane."}]
+            return self.request_search(session)
         if action == "list" and len(parts) == 3:
             return self.listing(session, parts[1], int(parts[2]))
         if len(parts) < 2:
@@ -684,16 +678,26 @@ class BotController:
             job = job_action(session, job_id, action, today=self.today())
         return [{**job_card(job, detailed=action == "job"), "edit": True}]
 
+    def request_search(self, session: Session) -> list[dict]:
+        self.set_state(session, "search_requested", True)
+        status = (
+            "Wyszukiwanie trwa"
+            if self.state(session, "search_running", scope=self.admin_scope)
+            else "Wyszukiwanie zaplanowane"
+        )
+        return [{"text": f"<b>{status}</b>\n\nWyniki dostaniesz po zakończeniu skanu."}]
+
     def listing(self, session: Session, view: str, page: int) -> list[dict]:
-        labels = {
-            "new": "Nowe oferty",
-            "all": "Aktywne oferty",
-            "saved": "Zapisane",
-            "applications": "Moje aplikacje",
-            "ignored": "Pominięte",
-            "find": "Wyniki wyszukiwania",
+        listing_text = {
+            "new": ("Nowe oferty", "Brak nowych ofert z ostatnich 7 dni."),
+            "all": ("Aktywne oferty", "Brak aktywnych ofert pasujących do profilu."),
+            "saved": ("Zapisane", "Brak zapisanych ofert."),
+            "applications": ("Moje aplikacje", "Brak aplikacji w historii."),
+            "ignored": ("Pominięte", "Brak pominiętych ofert."),
+            "find": ("Wyniki wyszukiwania", "Brak ofert pasujących do zapytania."),
+            "internships_2027": ("Staże 2027", "Brak aktywnych ofert stażu na 2027 rok."),
         }
-        if view not in labels or not 1 <= page <= 100000:
+        if view not in listing_text or not 1 <= page <= 100000:
             raise ValueError("Nieprawidłowa lista lub numer strony")
         size = self.config["page_size"]
         query = self.state(session, "find_query", "") if view == "find" else ""
@@ -706,11 +710,25 @@ class BotController:
             query=query,
             today=self.today(),
         )
+        title, empty_text = listing_text[view]
         pages = max(1, (total + size - 1) // size)
-        result = [{"text": f"<b>{labels[view]}</b> · {total}\nStrona {page}/{pages}"}]
+        text = f"<b>{title}</b>"
+        if total:
+            text += f" · {total}"
+            if pages > 1:
+                text += f"\n<i>Strona {page}/{pages}</i>"
         if query:
-            result[0]["text"] += "\n" + escape(query)
-        result.extend(job_card(job) for job in jobs)
+            text += f"\n<i>{escape(query)}</i>"
+        if not jobs:
+            text += "\n\n" + ("Brak ofert na tej stronie." if total else empty_text)
+        header = {"text": text}
+        if view == "internships_2027" or (not total and view in {"new", "all"}):
+            header["reply_markup"] = {
+                "inline_keyboard": [[button("Odśwież oferty", "search")]],
+            }
+        if not total:
+            return [header]
+        result = [header, *(job_card(job) for job in jobs)]
         navigation = []
         if page > 1:
             navigation.append(button("← Poprzednie", f"list:{view}:{page - 1}"))
