@@ -6,6 +6,7 @@ from datetime import date
 
 from app.profiles.context import current_profile
 from app.scrapers.common import INTERNSHIP_PATTERN, is_internship_role, relevant_to_krakow
+from app.services.language_requirements import LANGUAGE_MISMATCH_KEY
 
 SCOPE_DEFAULTS = {
     "role_type": "internships",
@@ -138,12 +139,12 @@ def matching_job_filter(minimum_score: int, today: date):
     from app.models import Job
 
     matching = and_(job_filter(), Job.match_score >= minimum_score)
-    if active_scope() is not None:
-        return matching
-    return or_(
-        matching,
-        and_(
-            Job.raw_payload[SHARED_INCLUDE_JOB_KEY].as_boolean().is_(True),
-            or_(Job.application_deadline.is_(None), Job.application_deadline >= today),
-        ),
-    )
+    if active_scope() is None:
+        matching = or_(
+            matching,
+            and_(
+                Job.raw_payload[SHARED_INCLUDE_JOB_KEY].as_boolean().is_(True),
+                or_(Job.application_deadline.is_(None), Job.application_deadline >= today),
+            ),
+        )
+    return and_(matching, Job.raw_payload[LANGUAGE_MISMATCH_KEY].as_boolean().is_not(True))

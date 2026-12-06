@@ -33,7 +33,7 @@ def offer_group(identifier, title, *, company="Example", city="Kraków", mode="P
     }
 
 
-def mock_pracuj(monkeypatch, level_pages, keyword_pages, *, detail_error=False):
+def mock_pracuj(monkeypatch, level_pages, keyword_pages, *, detail_error=False, languages=None):
     calls = []
     client = httpx.Client
 
@@ -73,6 +73,12 @@ def mock_pracuj(monkeypatch, level_pages, keyword_pages, *, detail_error=False):
                     "offerId": arguments["offerId"],
                     "initialPublishedAt": "2026-10-01T08:30:00Z",
                     "sections": [{"title": "Start date", "items": ["July 2027"]}],
+                    "additionalInfo": [
+                        {
+                            "code": "required-languages",
+                            "values": (languages or {}).get(arguments["offerId"], []),
+                        }
+                    ],
                 }
                 result = {"content": [{"type": "text", "text": json.dumps(data)}]}
         payload = {"jsonrpc": "2.0", "id": message["id"], "result": result}
@@ -98,9 +104,13 @@ def test_search_imports_pracuj_without_configuration_and_keeps_stable_ids(sessio
     english = offer_group(102, "Data Analyst Intern", company="Example Analytics")
     outside = offer_group(103, "Finance Internship", city="Warszawa")
     remote = offer_group(104, "Risk Internship", mode="Praca zdalna")
+    foreign_language = offer_group(105, "Reporting Internship", company="Example Reporting")
     regular = [offer_group(i, "Accountant") for i in range(200, 206)]
     calls = mock_pracuj(
-        monkeypatch, {1: [polish, outside, *regular], 2: [english]}, {1: [polish, remote]}
+        monkeypatch,
+        {1: [polish, outside, *regular], 2: [english, foreign_language]},
+        {1: [polish, remote]},
+        languages={105: ["francuski", "angielski"]},
     )
     monkeypatch.setattr(search, "refresh_posting_dates", lambda _session: None)
     monkeypatch.setattr(search, "automatic_backup", lambda _engine: None)
@@ -109,7 +119,7 @@ def test_search_imports_pracuj_without_configuration_and_keeps_stable_ids(sessio
     first = search.run_search(session, source_names=["Pracuj.pl"])
     second = search.run_search(session, source_names=["Pracuj.pl"])
 
-    assert first.new_jobs == second.duplicates_found == 2
+    assert first.new_jobs == second.duplicates_found == 3
     assert all(run.provider_runs[0].status == "success" for run in (first, second))
     assert [
         call["arguments"]["search"]["pn"] for call in calls if call["name"] == "search_job_offers"
@@ -117,9 +127,9 @@ def test_search_imports_pracuj_without_configuration_and_keeps_stable_ids(sessio
     assert (
         len(session.scalars(select(Job)).all())
         == len(session.scalars(select(JobOccurrence)).all())
-        == 2
+        == 3
     )
-    jobs = list_jobs(session, "internships_2027", minimum_score=60, today=date(2026, 10, 6))[0]
+    jobs = list_jobs(session, "internships_2027", minimum_score=0, today=date(2026, 10, 6))[0]
     assert {job.title for job in jobs} == {"Staż w zespole finansowym", "Data Analyst Intern"}
     assert all(job.date_posted.isoformat() == "2026-10-01" for job in jobs)
     assert all(job.application_deadline == date(2099, 12, 2) for job in jobs)

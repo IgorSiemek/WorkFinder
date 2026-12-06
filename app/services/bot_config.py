@@ -14,7 +14,7 @@ from app.models import CandidateProfile, CompanyPreference, CvVersion, IgnoreRul
 from app.profiles.context import current_profile
 from app.profiles.scope import validate_scope
 from app.services.ignoring import recalculate_rule_ignores
-from app.services.matching import score_job
+from app.services.matching import update_job_match
 
 PROFILE_FIELDS = {
     "name": str,
@@ -231,12 +231,7 @@ def apply_config(session: Session, config: dict) -> None:
     session.flush()
     profile = session.scalar(select(CandidateProfile).limit(1))
     for job in session.scalars(select(Job)):
-        result = score_job(job, profile)
-        job.match_score = result.score
-        job.match_explanation = result.explanation
-        job.skills = result.skills
-        job.missing_skills = result.missing_skills
-        job.categories = result.categories
+        update_job_match(job, profile)
     recalculate_rule_ignores(session)
 
 

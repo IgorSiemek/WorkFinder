@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from app.models import CandidateProfile, Job
 from app.profiles.scope import active_scope, location_matches
 from app.scrapers.common import is_internship_role, is_senior_role
+from app.services.language_requirements import (
+    DECLARED_LANGUAGES_KEY,
+    LANGUAGE_MISMATCH_KEY,
+    missing_language_requirements,
+)
 
 EXCEL_PATTERN = re.compile(r"\bexcel\b", re.IGNORECASE)
 MANUAL_SCORE_FLOOR_KEY = "_manual_score_floor"
@@ -91,6 +96,38 @@ def classify_job(text: str) -> list[str]:
         name for name, terms in CATEGORY_TERMS.items() if any(term in content for term in terms)
     ]
     return found or ["Other"]
+
+
+def update_job_match(job: Job, profile: CandidateProfile | None = None) -> None:
+    result = score_job(job, profile)
+    payload = dict(job.raw_payload or {})
+    declared = payload.get(DECLARED_LANGUAGES_KEY)
+    missing_languages = missing_language_requirements(
+        job.title,
+        job.description or "",
+        job.requirements or "",
+        declared if isinstance(declared, list) else [],
+        (profile.languages or []) if profile else [],
+    )
+    if missing_languages:
+        payload[LANGUAGE_MISMATCH_KEY] = True
+        result.explanation.insert(
+            0,
+            {
+                "label": "Wymagany język spoza profilu · " + ", ".join(missing_languages),
+                "points": -result.score,
+            },
+        )
+        result.score = 0
+    else:
+        payload.pop(LANGUAGE_MISMATCH_KEY, None)
+    if payload != (job.raw_payload or {}):
+        job.raw_payload = payload
+    job.match_score = result.score
+    job.match_explanation = result.explanation
+    job.skills = result.skills
+    job.missing_skills = result.missing_skills
+    job.categories = result.categories
 
 
 def score_job(job: Job, profile: CandidateProfile | None = None) -> MatchResult:
